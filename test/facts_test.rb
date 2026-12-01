@@ -182,4 +182,53 @@ class FactsTest < Minitest::Test
 
     refute_nil facts.error
   end
+
+  def test_a_merged_pr_built_on_the_head_matches_by_branch
+    path, head = add_worktree(@main, "feature")
+    later = commit(path, "later.txt")
+    git(path, "reset", "-q", "--hard", head)
+
+    merged = build_facts(path, prs: [pull_request(5, :merged, later, branch: "claude/feature")])
+    other = build_facts(path, prs: [pull_request(5, :merged, later, branch: "claude/other")])
+    closed = build_facts(path, prs: [pull_request(5, :closed, later, branch: "claude/feature")])
+
+    assert_equal 5, merged.pr&.number
+    assert_nil other.pr
+    assert_nil closed.pr
+  end
+
+  def serve_origin_locally
+    git(@main, "config", "url.#{File.join(@tmp, "origins", "app.git")}.insteadOf",
+        "https://github.com/acme/app.git")
+  end
+
+  def test_a_pr_head_pushed_elsewhere_is_fetched_by_its_ref
+    serve_origin_locally
+    path, head = add_worktree(@main, "feature")
+    git(path, "push", "-q", "origin", "HEAD:refs/heads/claude/feature")
+    other = File.join(@tmp, "other")
+    git(@tmp, "clone", "-q", File.join(@tmp, "origins", "app.git"), other)
+    git(other, "checkout", "-q", "claude/feature")
+    later = commit(other, "elsewhere.txt")
+    git(other, "push", "-q", "origin", "HEAD:refs/pull/5/head")
+    pr = pull_request(5, :merged, later, branch: "claude/feature")
+    pr.ref = "refs/pull/5/head"
+
+    assert_equal 5, build_facts(path, prs: [pr]).pr&.number
+    assert_equal head, git(path, "rev-parse", "HEAD")
+    assert_equal "", git(@main, "branch", "--list", "claude/feature", "-r").strip
+  end
+
+  def test_a_pr_head_that_cannot_be_fetched_does_not_match
+    serve_origin_locally
+    path, = add_worktree(@main, "feature")
+    missing = pull_request(5, :merged, "f" * 40, branch: "claude/feature")
+    missing.ref = "refs/pull/5/head"
+    unreferenced = pull_request(6, :merged, "e" * 40, branch: "claude/feature")
+
+    facts = build_facts(path, prs: [missing, unreferenced])
+
+    assert_nil facts.error
+    assert_nil facts.pr
+  end
 end

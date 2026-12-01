@@ -6,7 +6,7 @@ It works with GitHub (through `gh`) and any GitLab host (through `glab`), and it
 
 ## How it decides
 
-It looks at every checkout one or two levels under the root: `<root>/<project>/<name>` folders, legacy `<root>/<name>` checkouts, and checkouts nested one level inside those. Each one is matched to its PR/MR by commit, then:
+It looks at every checkout one or two levels under the root: `<root>/<project>/<name>` folders, legacy `<root>/<name>` checkouts, and checkouts nested one level inside those. Each one is matched to its PR/MR by commit (a merged PR/MR also matches a checkout on its source branch whose commit it has since built on, say after a sync pushed from another machine), then:
 
 | State | Action |
 |---|---|
@@ -20,6 +20,8 @@ It looks at every checkout one or two levels under the root: `<root>/<project>/<
 | PR/MR lookup failed | only: in the default branch, clean, idle for 14+ days → remove |
 
 "Idle" is the newest change inside the checkout (dependency folders like `node_modules` and `target` excluded) or in its git HEAD log.
+
+A merged PR/MR whose head isn't in the repository yet is fetched once from the forge's PR/MR ref, which updates no branch; if that fails, the checkout stays as unmatched. Closed PRs/MRs only match the exact commit.
 
 Open PRs/MRs are always fetched in full. Merged and closed ones are capped at the 500 most recent; a checkout idle for 7+ days that matches nothing in that window gets one extra lookup by its own commit, so older merged PRs are still recognized.
 

@@ -106,7 +106,7 @@ module SweepWorktrees
       return if facts.idle_days < @config.idle_floor_days
 
       found = @forge.pull_requests_for_commit(repo.origin_url, facts.head)
-      builder.match_pull_requests(facts, found) if found.any?
+      builder.match_pull_requests(facts, found, repo) if found.any?
     end
 
     def tally(facts, verdict)

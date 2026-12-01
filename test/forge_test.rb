@@ -124,7 +124,8 @@ class ForgeTest < Minitest::Test
     prs = forge(runner).pull_requests("https://github.com/acme/app.git")
 
     expected = SweepWorktrees::PullRequest.new(number: 3, state: :merged, head_sha: "abc",
-                                               source_branch: "claude/x", url:)
+                                               source_branch: "claude/x", url:,
+                                               ref: "refs/pull/3/head")
     assert_equal [expected], prs
     assert_equal [
       %W[gh pr list --repo acme/app --state open --limit 5000 --json #{GH_FIELDS}],
@@ -228,5 +229,36 @@ class ForgeTest < Minitest::Test
     assert_same merged, match.call([closed, merged], "b")
     assert_same closed, match.call([closed], "b")
     assert_nil SweepWorktrees::Forge.match([merged], head: "other", branch: "x")
+  end
+
+  def test_a_merged_descendant_matches_only_on_its_own_branch
+    merged = pr(:merged, "later", "b")
+    closed = pr(:closed, "later", "b")
+    asked = []
+    descends = -> (candidate) { (asked << candidate) && true }
+    match = -> (prs, branch) { SweepWorktrees::Forge.match(prs, head: "h", branch:, descends:) }
+
+    assert_same merged, match.call([closed, merged], "b")
+    assert_nil match.call([merged], "other")
+    assert_nil match.call([merged], nil)
+    assert_nil match.call([closed], "b")
+    assert_equal [merged], asked
+  end
+
+  def test_the_exact_head_is_matched_before_any_descendant_check
+    exact = pr(:merged, "h", "other")
+    later = pr(:merged, "later", "b")
+    descends = -> (_) { flunk "not needed" }
+
+    found = SweepWorktrees::Forge.match([later, exact], head: "h", branch: "b", descends:)
+
+    assert_same exact, found
+  end
+
+  def test_pull_request_refs
+    gitlab = forge(FakeRunner.new { [JSON.generate([{ "iid" => 4, "state" => "merged" }]), true] })
+    prs = gitlab.pull_requests("https://gitlab.example.com/acme/app.git")
+
+    assert_equal ["refs/merge-requests/4/head"], prs.map(&:ref)
   end
 end
