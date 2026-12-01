@@ -10,9 +10,10 @@ module SweepWorktrees
     def ok? = status&.success? || false
   end
 
-  # Runs external commands without a shell. LC_ALL=C keeps git's messages matchable.
+  # Runs external commands without a shell. LC_ALL=C keeps git's messages matchable, and
+  # GIT_TERMINAL_PROMPT=0 makes a fetch that wants credentials fail instead of waiting.
   module Command
-    ENV_OVERRIDES = { "LC_ALL" => "C" }.freeze
+    ENV_OVERRIDES = { "LC_ALL" => "C", "GIT_TERMINAL_PROMPT" => "0" }.freeze
     # A stalled network call or hook must not hold the lock forever. A command past its
     # deadline reads as failed, which every caller already treats as "keep".
     TIMEOUT = 600

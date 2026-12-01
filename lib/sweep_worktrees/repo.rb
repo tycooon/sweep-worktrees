@@ -71,5 +71,27 @@ module SweepWorktrees
     def in_default?(sha)
       !default_ref.nil? && Command.git(dir, "merge-base", "--is-ancestor", sha, default_ref).ok?
     end
+
+    # Whether sha is an ancestor of (or equal to) the head of a pull request. A head that is not
+    # here yet (pushed from elsewhere) is fetched once from the PR's own ref, which updates no
+    # branch. A failed fetch answers false.
+    def in_pull_request?(sha, request)
+      head = request.head_sha
+      return false unless head && (commit?(head) || fetch_pull_head(request))
+
+      Command.git(dir, "merge-base", "--is-ancestor", sha, head).ok?
+    end
+
+    private
+
+    def commit?(sha) = Command.git(dir, "cat-file", "-e", "#{sha}^{commit}").ok?
+
+    def fetch_pull_head(request)
+      ref = request.ref or return false
+      return @fetched[ref] if (@fetched ||= {}).key?(ref)
+
+      @fetched[ref] = Command.git(dir, "fetch", "--quiet", "--no-tags", "origin", ref).ok? &&
+                      commit?(request.head_sha)
+    end
   end
 end

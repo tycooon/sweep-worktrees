@@ -71,7 +71,7 @@ module SweepWorktrees
     def complete(facts, repo, prs, measure_idle: true)
       git_facts(facts, measure_idle:)
       facts.forge_ok = !prs.nil?
-      match_pull_requests(facts, prs || [])
+      match_pull_requests(facts, prs || [], repo)
       facts.head_in_default = repo.in_default?(facts.head)
       clone_facts(facts, repo, prs || []) if facts.kind == :clone
       facts.local_env_files = local_env_files(facts.path, repo.dir) if facts.kind == :worktree
@@ -81,8 +81,9 @@ module SweepWorktrees
       facts
     end
 
-    def match_pull_requests(facts, prs)
-      facts.pr = Forge.match(prs, head: facts.head, branch: facts.branch)
+    def match_pull_requests(facts, prs, repo)
+      descends = -> (pr) { repo.in_pull_request?(facts.head, pr) }
+      facts.pr = Forge.match(prs, head: facts.head, branch: facts.branch, descends:)
       facts.head_known = prs.any? { |pr| pr.head_sha == facts.head }
     end
 

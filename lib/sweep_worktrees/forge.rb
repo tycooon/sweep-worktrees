@@ -4,7 +4,8 @@ require "json"
 require "uri"
 
 module SweepWorktrees
-  PullRequest = Struct.new(:number, :state, :head_sha, :source_branch, :url, keyword_init: true)
+  PullRequest = Struct.new(:number, :state, :head_sha, :source_branch, :url, :ref,
+                           keyword_init: true)
 
   # PR/MR state from GitHub (gh) or any other host treated as GitLab (glab). A failed lookup is nil.
   class Forge
@@ -29,13 +30,23 @@ module SweepWorktrees
       end
     end
 
-    # An open PR/MR wins; merged and closed ones only match the exact head commit.
-    def self.match(prs, head:, branch:)
+    # An open PR/MR wins; merged and closed ones match the exact head commit. A merged one
+    # also matches a checkout on its source branch whose commit it has since built on:
+    # descends.call(pr) says whether the checkout's commit is within the PR/MR's head. It is
+    # asked only for merged ones from the checkout's own branch, and last.
+    def self.match(prs, head:, branch:, descends: nil)
       prs.find do |pr|
         pr.state == :open && ((branch && pr.source_branch == branch) || pr.head_sha == head)
       end ||
         prs.find { |pr| pr.state == :merged && pr.head_sha == head } ||
+        merged_descendant(prs, branch, descends) ||
         prs.find { |pr| pr.state == :closed && pr.head_sha == head }
+    end
+
+    def self.merged_descendant(prs, branch, descends)
+      return unless branch && descends
+
+      prs.find { |pr| pr.state == :merged && pr.source_branch == branch && descends.call(pr) }
     end
 
     # github_hosts: GitHub Enterprise hosts, which would otherwise be taken for GitLab.
@@ -93,6 +104,8 @@ module SweepWorktrees
       (res.ok? && res.out[/^hostname (\S+)$/, 1]) || host
     end
 
+    def github_ref(number) = "refs/pull/#{number}/head"
+
     def github?(host) = GITHUB_HOSTS.include?(host) || @github_hosts.include?(host)
 
     # gh reaches github.com by default; an Enterprise host has to be named.
@@ -109,7 +122,8 @@ module SweepWorktrees
                 else :closed
                 end
         PullRequest.new(number: pr["number"], state: state, head_sha: pr.dig("head", "sha"),
-                        source_branch: pr.dig("head", "ref"), url: pr["html_url"])
+                        source_branch: pr.dig("head", "ref"), url: pr["html_url"],
+                        ref: github_ref(pr["number"]))
       end
     rescue JSON::ParserError
       nil
@@ -141,7 +155,7 @@ module SweepWorktrees
       JSON.parse(res.out).map do |pr|
         PullRequest.new(number: pr["number"], state: pr["state"].downcase.to_sym,
                         head_sha: pr["headRefOid"], source_branch: pr["headRefName"],
-                        url: pr["url"])
+                        url: pr["url"], ref: github_ref(pr["number"]))
       end
     rescue JSON::ParserError
       nil
@@ -178,6 +192,7 @@ module SweepWorktrees
         head_sha: merge_request["sha"],
         source_branch: merge_request["source_branch"],
         url: merge_request["web_url"],
+        ref: "refs/merge-requests/#{merge_request["iid"]}/head",
       )
     end
   end
